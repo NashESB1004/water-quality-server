@@ -1,3 +1,6 @@
+// server.js - Express REST API Middleware for Water Quality System
+// This server receives data from ESP32 and stores it in Supabase
+
 const express = require('express');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
@@ -25,33 +28,70 @@ app.get('/', (req, res) => {
 
 // ============ ESP32 ENDPOINTS ============
 
-// POST: ESP32 sends sensor data here
+// POST: ESP32 sends sensor data here (NEW FORMAT with all fields)
 app.post('/api/sensor-data', async (req, res) => {
   try {
-    const { turbidity, tds, ph_level, water_level, device_id } = req.body;
+    const { 
+      ph_level, 
+      tds, 
+      turbidity, 
+      flow_rate,
+      tank_top,
+      tank_bottom,
+      tank_level,
+      pump_state,
+      uv_state,
+      cooling_state,
+      valve_a_position,
+      valve_b_position,
+      system_state,
+      device_id,
+      // Legacy field support (water_level)
+      water_level
+    } = req.body;
 
-    // Validate data
-    if (turbidity === undefined || tds === undefined || ph_level === undefined || water_level === undefined) {
+    // Validate required fields
+    if (ph_level === undefined || tds === undefined || turbidity === undefined) {
       return res.status(400).json({ 
-        error: 'Missing required fields: turbidity, tds, ph_level, water_level' 
+        error: 'Missing required fields: ph_level, tds, turbidity' 
       });
     }
 
-    // Insert data into Supabase
+    // Insert data into Supabase with all new fields
     const { data, error } = await supabase
       .from('waterflows')
       .insert([
         {
-          turbidity: parseFloat(turbidity),
-          tds: parseFloat(tds),
           ph_level: parseFloat(ph_level),
-          water_level: parseFloat(water_level),
+          tds: parseFloat(tds),
+          turbidity: parseFloat(turbidity),
+          flow_rate: flow_rate !== undefined ? parseFloat(flow_rate) : null,
+          tank_top: tank_top !== undefined ? Boolean(tank_top) : null,
+          tank_bottom: tank_bottom !== undefined ? Boolean(tank_bottom) : null,
+          tank_level: tank_level !== undefined ? parseFloat(tank_level) : null,
+          pump_status: pump_state !== undefined ? Boolean(pump_state) : null,
+          uv_state: uv_state !== undefined ? Boolean(uv_state) : null,
+          cooling_state: cooling_state !== undefined ? Boolean(cooling_state) : null,
+          valve_position: valve_a_position || null,
+          valve_a_position: valve_a_position || null,
+          valve_b_position: valve_b_position || null,
+          system_status: system_state || null,
           device_id: device_id || 'esp32-01',
+          water_level: water_level !== undefined ? parseFloat(water_level) : null,
           created_at: new Date().toISOString()
         }
       ]);
 
     if (error) throw error;
+
+    console.log('Data received from ESP32:', {
+      ph_level,
+      tds,
+      turbidity,
+      flow_rate,
+      system_state,
+      device_id
+    });
 
     res.status(201).json({ 
       message: 'Data received and stored successfully',
@@ -153,7 +193,7 @@ app.get('/api/statistics', async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('waterflows')
-      .select('turbidity, tds, ph_level, water_level');
+      .select('turbidity, tds, ph_level, water_level, flow_rate');
 
     if (error) throw error;
 
@@ -171,24 +211,24 @@ app.get('/api/statistics', async (req, res) => {
     const stats = {
       count: data.length,
       turbidity: {
-        avg: (data.reduce((sum, d) => sum + d.turbidity, 0) / data.length).toFixed(2),
-        min: Math.min(...data.map(d => d.turbidity)).toFixed(2),
-        max: Math.max(...data.map(d => d.turbidity)).toFixed(2)
+        avg: (data.reduce((sum, d) => sum + (d.turbidity || 0), 0) / data.length).toFixed(2),
+        min: Math.min(...data.map(d => d.turbidity || 0)).toFixed(2),
+        max: Math.max(...data.map(d => d.turbidity || 0)).toFixed(2)
       },
       tds: {
-        avg: (data.reduce((sum, d) => sum + d.tds, 0) / data.length).toFixed(2),
-        min: Math.min(...data.map(d => d.tds)).toFixed(2),
-        max: Math.max(...data.map(d => d.tds)).toFixed(2)
+        avg: (data.reduce((sum, d) => sum + (d.tds || 0), 0) / data.length).toFixed(2),
+        min: Math.min(...data.map(d => d.tds || 0)).toFixed(2),
+        max: Math.max(...data.map(d => d.tds || 0)).toFixed(2)
       },
       ph_level: {
-        avg: (data.reduce((sum, d) => sum + d.ph_level, 0) / data.length).toFixed(2),
-        min: Math.min(...data.map(d => d.ph_level)).toFixed(2),
-        max: Math.max(...data.map(d => d.ph_level)).toFixed(2)
+        avg: (data.reduce((sum, d) => sum + (d.ph_level || 0), 0) / data.length).toFixed(2),
+        min: Math.min(...data.map(d => d.ph_level || 0)).toFixed(2),
+        max: Math.max(...data.map(d => d.ph_level || 0)).toFixed(2)
       },
       water_level: {
-        avg: (data.reduce((sum, d) => sum + d.water_level, 0) / data.length).toFixed(2),
-        min: Math.min(...data.map(d => d.water_level)).toFixed(2),
-        max: Math.max(...data.map(d => d.water_level)).toFixed(2)
+        avg: (data.reduce((sum, d) => sum + (d.water_level || 0), 0) / data.length).toFixed(2),
+        min: Math.min(...data.map(d => d.water_level || 0)).toFixed(2),
+        max: Math.max(...data.map(d => d.water_level || 0)).toFixed(2)
       }
     };
 
